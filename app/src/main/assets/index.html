@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aplikasi Kasir Admin</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f3f5f8; color: #111; }
+    header { background: #1f6feb; color: #fff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
+    main { padding: 12px; display: grid; gap: 12px; max-width: 980px; margin: auto; }
+    .grid-menu { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    @media (min-width: 720px) { main { grid-template-columns: 1.4fr 1fr; } .grid-menu { grid-template-columns: repeat(3, 1fr); } }
+    .card { background: #fff; border-radius: 10px; padding: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    button.menu-btn { padding: 12px 8px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; cursor: pointer; text-align: left; font-size: 14px; }
+    button.menu-btn:active { background: #e8f1ff; }
+    button.primary { width: 100%; padding: 12px; border: 0; border-radius: 8px; background: #1f6feb; color: #fff; font-weight: 700; cursor: pointer; }
+    button.secondary { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; cursor: pointer; }
+    ul { list-style: none; padding: 0; margin: 0 0 10px; max-height: 200px; overflow: auto; }
+    li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #eef2f6; font-size: 14px; }
+    .row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; gap: 8px; }
+    input, select { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; width: 130px; }
+    .total { font-size: 18px; font-weight: 700; margin: 8px 0; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 8px; overflow: auto; font-size: 12px; max-height: 220px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>APLIKASI KASIR ADMIN</strong>
+    <button class="secondary" onclick="exportCSV()">Ekspor CSV</button>
+  </header>
+  <main>
+    <section class="card">
+      <h3>Daftar Menu</h3>
+      <div class="grid-menu" id="menuGrid"></div>
+    </section>
+    <section class="card">
+      <h3>Keranjang & Pembayaran</h3>
+      <ul id="cartList"></ul>
+      <div class="row"><button class="secondary" onclick="clearCart()">Kosongkan</button></div>
+      <div class="row"><label>Diskon (%)</label><input id="diskon" type="number" min="0" max="100" value="0" oninput="renderCart()" /></div>
+      <div class="row">
+        <label>Metode Bayar</label>
+        <select id="metode" onchange="renderCart()">
+          <option value="Tunai">Tunai</option>
+          <option value="QRIS">QRIS</option>
+          <option value="Transfer">Transfer</option>
+        </select>
+      </div>
+      <div class="row"><label>Uang Bayar (Rp)</label><input id="bayar" type="number" min="0" placeholder="0" /></div>
+      <div id="subtotalTxt">Subtotal : Rp 0</div>
+      <div id="diskonTxt">Diskon   : Rp 0</div>
+      <div class="total" id="totalTxt">Total    : Rp 0</div>
+      <button class="primary" onclick="simpanTransaksi()">SIMPAN TRANSAKSI & STRUK</button>
+    </section>
+    <section class="card" style="grid-column: 1 / -1;">
+      <h3>Rekap Penjualan (HP)</h3>
+      <pre id="rekapBox">Belum ada transaksi.</pre>
+    </section>
+  </main>
+
+  <script>
+    const MENU = {
+      "1": ["Americano", 8000],
+      "2": ["Kopi Susu Gula Aren", 13000],
+      "3": ["Kopi Gula Aren", 11000],
+      "4": ["Kopi Cendol Jadul", 14000],
+      "5": ["Belgian Chocolate", 14000],
+      "6": ["Matcha Latte", 13000],
+      "7": ["Cappuccino", 11000],
+      "8": ["Mocha Latte", 13000],
+      "9": ["Butterscotch", 13000],
+      "10": ["Thai tea", 10000],
+      "11": ["Red Velvet", 10000],
+      "12": ["Gogumma", 10000]
+    };
+    const STORAGE_KEY = "riwayat_penjualan_hp_v1";
+    let cart = {};
+
+    const rp = (n) => "Rp " + Number(n || 0).toLocaleString("id-ID");
+
+    function initMenu() {
+      const grid = document.getElementById("menuGrid");
+      Object.entries(MENU).forEach(([kode, [nama, harga]]) => {
+        const btn = document.createElement("button");
+        btn.className = "menu-btn";
+        btn.innerHTML = `<strong>${kode}. ${nama}</strong><br><small>${rp(harga)}</small>`;
+        btn.onclick = () => {
+          cart[kode] = (cart[kode] || 0) + 1;
+          renderCart();
+        };
+        grid.appendChild(btn);
+      });
+    }
+
+    function hitung() {
+      let subtotal = 0;
+      Object.entries(cart).forEach(([kode, qty]) => { subtotal += MENU[kode][1] * qty; });
+      const pct = Math.max(0, Math.min(100, Number(document.getElementById("diskon").value || 0)));
+      const potongan = Math.floor(subtotal * (pct / 100));
+      return { subtotal, potongan, total: subtotal - potongan };
+    }
+
+    function renderCart() {
+      const list = document.getElementById("cartList");
+      list.innerHTML = "";
+      Object.entries(cart).forEach(([kode, qty]) => {
+        const [nama, harga] = MENU[kode];
+        const li = document.createElement("li");
+        li.innerHTML = `<span>${nama} x${qty} = ${rp(harga * qty)}</span><button class="secondary" onclick="decItem('${kode}')">-</button>`;
+        list.appendChild(li);
+      });
+      const { subtotal, potongan, total } = hitung();
+      document.getElementById("subtotalTxt").textContent = `Subtotal : ${rp(subtotal)}`;
+      document.getElementById("diskonTxt").textContent = `Diskon   : ${rp(potongan)}`;
+      document.getElementById("totalTxt").textContent = `Total    : ${rp(total)}`;
+    }
+
+    function decItem(kode) {
+      cart[kode] -= 1;
+      if (cart[kode] <= 0) delete cart[kode];
+      renderCart();
+    }
+
+    function clearCart() {
+      cart = {};
+      document.getElementById("bayar").value = "";
+      document.getElementById("diskon").value = "0";
+      renderCart();
+    }
+
+    function loadRiwayat() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); } catch { return []; }
+    }
+
+    function simpanTransaksi() {
+      if (!Object.keys(cart).length) return alert("Pilih minimal 1 menu dulu.");
+      const { subtotal, potongan, total } = hitung();
+      const metode = document.getElementById("metode").value;
+      const bayar = Number(document.getElementById("bayar").value);
+      if (!Number.isFinite(bayar) || bayar <= 0) return alert("Isi uang bayar dengan angka.");
+      if (metode === "Tunai" && bayar < total) return alert(`Uang bayar kurang ${rp(total - bayar)}.`);
+
+      const kembali = metode === "Tunai" ? Math.max(0, bayar - total) : 0;
+      const now = new Date();
+      const pad = (x) => String(x).padStart(2, "0");
+      const noNota = `INV-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const tanggal = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      const ringkasan = Object.entries(cart).map(([k, q]) => `${MENU[k][0]} x${q}`).join(" | ");
+
+      const row = { noNota, tanggal, item: ringkasan, metode, total, bayar, kembali };
+      const rows = loadRiwayat();
+      rows.push(row);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+
+      alert(`STRUK ${noNota}\n${ringkasan}\nSubtotal: ${rp(subtotal)}\nDiskon: ${rp(potongan)}\nTotal: ${rp(total)}\nBayar: ${rp(bayar)}\nKembali: ${rp(kembali)}`);
+      clearCart();
+      renderRekap();
+    }
+
+    function renderRekap() {
+      const rows = loadRiwayat();
+      const box = document.getElementById("rekapBox");
+      if (!rows.length) { box.textContent = "Belum ada transaksi."; return; }
+      let omzet = 0;
+      const lines = rows.map(r => {
+        omzet += Number(r.total || 0);
+        return `${r.noNota} | ${r.tanggal} | ${r.metode} | ${r.item} | ${rp(r.total)}`;
+      });
+      lines.push(`\nJumlah transaksi: ${rows.length} | Total omzet: ${rp(omzet)}`);
+      box.textContent = lines.join("\n");
+    }
+
+   function exportCSV() {
+  const rows = loadRiwayat();
+  if (!rows.length) return alert("Belum ada data untuk diekspor.");
+  const header = ["No Nota","Tanggal","Item","Metode","Total","Bayar","Kembali"];
+  const csv = [header.join(",")]
+    .concat(rows.map(r => [r.noNota, r.tanggal, '"' + r.item + '"', r.metode, r.total, r.bayar, r.kembali].join(",")))
+    .join("\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const d = new Date();
+  const tgl = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  a.download = `riwayat_hp_${tgl}.csv`;
+  a.click();
+}
+
+    initMenu();
+    renderCart();
+    renderRekap();
+  </script>
+</body>
+</html>
